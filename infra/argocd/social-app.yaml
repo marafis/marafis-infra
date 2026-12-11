@@ -18,6 +18,15 @@ spec:
     server: https://kubernetes.default.svc
     namespace: social
 
+  ignoreDifferences:
+    - group: apps
+      kind: StatefulSet
+      name: social-postgres
+      namespace: social
+      jsonPointers:
+        - /spec/volumeClaimTemplates/0/apiVersion
+        - /spec/volumeClaimTemplates/0/kind
+
   syncPolicy:
     automated:
       # prune stays FALSE on purpose: with prune=true, deleting a PVC manifest
