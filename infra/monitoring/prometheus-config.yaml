@@ -1,0 +1,124 @@
+# Prometheus configuration for the monitoring namespace.
+#
+# Deliberate differences from the NII-era configuration:
+#   * every `*.nii.svc` static target is gone; those hostnames never resolved
+#     (the Services are named nii-*) so those jobs were permanently down
+#   * kubelet/cadvisor scraping is configured correctly via the API server proxy,
+#     which is what actually yields container CPU/memory
+#   * no Kafka, Qdrant, Redis or Ollama targets: those components are retired or
+#     optional, and their absence must not raise false alerts
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: prometheus-config
+  namespace: monitoring
+  labels:
+    app.kubernetes.io/name: prometheus
+data:
+  prometheus.yml: |
+    global:
+      scrape_interval: 30s
+      evaluation_interval: 30s
+      external_labels:
+        cluster: marafis
+        environment: production
+
+    rule_files:
+      - /etc/prometheus/rules/*.yml
+
+    scrape_configs:
+      - job_name: prometheus
+        static_configs:
+          - targets: ['localhost:9090']
+
+      # Containers on every node, via the kubelet proxy.
+      - job_name: kubelet
+        scheme: https
+        tls_config:
+          ca_file: /var/run/secrets/kubernetes.io/serviceaccount/ca.crt
+          insecure_skip_verify: true
+        bearer_token_file: /var/run/secrets/kubernetes.io/serviceaccount/token
+        kubernetes_sd_configs:
+          - role: node
+        relabel_configs:
+          - target_label: __address__
+            replacement: kubernetes.default.svc:443
+          - source_labels: [__meta_kubernetes_node_name]
+            regex: (.+)
+            target_label: __metrics_path__
+            replacement: /api/v1/nodes/${1}/proxy/metrics/cadvisor
+          - source_labels: [__meta_kubernetes_node_name]
+            target_label: node
+
+      # Anything that opts in with prometheus.io/scrape annotations.
+      - job_name: kubernetes-pods
+        kubernetes_sd_configs:
+          - role: pod
+        relabel_configs:
+          - source_labels: [__meta_kubernetes_pod_annotation_prometheus_io_scrape]
+            action: keep
+            regex: "true"
+          - source_labels: [__meta_kubernetes_pod_annotation_prometheus_io_path]
+            action: replace
+            target_label: __metrics_path__
+            regex: (.+)
+          - source_labels: [__address__, __meta_kubernetes_pod_annotation_prometheus_io_port]
+            action: replace
+            regex: ([^:]+)(?::\d+)?;(\d+)
+            replacement: $1:$2
+            target_label: __address__
+          - source_labels: [__meta_kubernetes_namespace]
+            target_label: namespace
+          - source_labels: [__meta_kubernetes_pod_name]
+            target_label: pod
+
+      # Annotated Services (endpoints).
+      - job_name: kubernetes-services
+        kubernetes_sd_configs:
+          - role: endpoints
+        relabel_configs:
+          - source_labels: [__meta_kubernetes_service_annotation_prometheus_io_scrape]
+            action: keep
+            regex: "true"
+          - source_labels: [__meta_kubernetes_namespace]
+            target_label: namespace
+          - source_labels: [__meta_kubernetes_service_name]
+            target_label: service
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: prometheus-rules
+  namespace: monitoring
+  labels:
+    app.kubernetes.io/name: prometheus
+data:
+  alerts.yml: |
+    groups:
+      - name: platform
+        rules:
+          - alert: ScrapeTargetDown
+            expr: up == 0
+            for: 10m
+            labels:
+              severity: warning
+            annotations:
+              summary: "Scrape target {{ $labels.job }} is down"
+              description: "{{ $labels.instance }} has been unreachable for 10 minutes."
+
+          - alert: HighContainerMemory
+            expr: sum(container_memory_working_set_bytes{job="kubelet",container!=""}) by (namespace, pod) > 3.2e9
+            for: 15m
+            labels:
+              severity: warning
+            annotations:
+              summary: "{{ $labels.pod }} is using more than 3 GiB"
+              description: "On 4 GB nodes this is close to eviction territory."
+
+          - alert: NodeMemoryPressure
+            expr: kube_node_status_condition{condition="MemoryPressure",status="true"} == 1
+            for: 5m
+            labels:
+              severity: critical
+            annotations:
+              summary: "Node {{ $labels.node }} reports MemoryPressure"

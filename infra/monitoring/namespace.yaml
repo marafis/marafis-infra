@@ -1,0 +1,13 @@
+# Dedicated home for cluster monitoring, replacing the stack that currently lives
+# inside the NII namespace (namespace `nii`). Monitoring is shared infrastructure:
+# it scrapes the website, Strapi, mail host and every annotated pod, so it cannot
+# be retired with NII and must exist independently first.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: monitoring
+  labels:
+    app.kubernetes.io/part-of: marafis-monitoring
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/audit: restricted
+    pod-security.kubernetes.io/warn: restricted

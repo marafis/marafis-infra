@@ -1,0 +1,284 @@
+# n8n orchestration node.
+#
+# Schema migrations run in an init container, not at application startup and not in
+# a PostSync Argo hook: the hook would deadlock on first install (n8n is unready
+# until the schema exists, and PostSync only runs once everything is healthy).
+# The init container is idempotent and records applied files in
+# public.social_schema_migrations.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: social-n8n
+  namespace: social
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+  labels:
+    app.kubernetes.io/name: marafis-social
+    app.kubernetes.io/component: n8n
+spec:
+  replicas: 1
+  # RWO volume: never run two pods against the same n8n home.
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: marafis-social
+      app.kubernetes.io/component: n8n
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: marafis-social
+        app.kubernetes.io/component: n8n
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      initContainers:
+        - name: migrate
+          image: postgres:16.4-alpine@sha256:5660c2cbfea50c7a9127d17dc4e48543eedd3d7a41a595a2dfa572471e37e64c
+          imagePullPolicy: IfNotPresent
+          command:
+            - /bin/sh
+            - -c
+            - |
+              set -eu
+              echo "waiting for postgres ..."
+              for i in $(seq 1 60); do
+                if pg_isready -q; then break; fi
+                echo "  attempt $i/60"
+                sleep 2
+              done
+              pg_isready -q || { echo "postgres not ready" >&2; exit 1; }
+
+              psql -v ON_ERROR_STOP=1 -c "CREATE TABLE IF NOT EXISTS public.social_schema_migrations (name text PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now());"
+
+              for f in /migrations/*.sql; do
+                name=$(basename "$f")
+                applied=$(psql -tAc "SELECT 1 FROM public.social_schema_migrations WHERE name = '$name'")
+                if [ "$applied" = "1" ]; then
+                  echo "skip $name"
+                  continue
+                fi
+                echo "apply $name"
+                psql -v ON_ERROR_STOP=1 -f "$f"
+                psql -v ON_ERROR_STOP=1 -c "INSERT INTO public.social_schema_migrations(name) VALUES ('$name') ON CONFLICT DO NOTHING;"
+              done
+              echo "migrations complete"
+          env:
+            - name: PGHOST
+              value: social-postgres
+            - name: PGPORT
+              value: "5432"
+            - name: PGDATABASE
+              value: social
+            - name: PGUSER
+              value: social
+            - name: PGPASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: social-secrets
+                  key: postgres-password
+            - name: HOME
+              value: /tmp
+          resources:
+            requests:
+              cpu: 20m
+              memory: 32Mi
+            limits:
+              cpu: 200m
+              memory: 128Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+            seccompProfile:
+              type: RuntimeDefault
+          volumeMounts:
+            - name: migrations
+              mountPath: /migrations
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+      containers:
+        - name: n8n
+          image: n8nio/n8n:2.49.9@sha256:ad0b4e4601b7bdc1bcf21aa19532001536e6db37410854a5bd8558351f08eeea
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 5678
+          env:
+            # --- database ---------------------------------------------------
+            - name: DB_TYPE
+              value: postgresdb
+            - name: DB_POSTGRESDB_HOST
+              value: social-postgres
+            - name: DB_POSTGRESDB_PORT
+              value: "5432"
+            - name: DB_POSTGRESDB_DATABASE
+              value: social
+            - name: DB_POSTGRESDB_USER
+              value: social
+            - name: DB_POSTGRESDB_SCHEMA
+              value: public
+            - name: DB_POSTGRESDB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: social-secrets
+                  key: postgres-password
+            - name: N8N_ENCRYPTION_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: social-secrets
+                  key: n8n-encryption-key
+            # --- runtime ----------------------------------------------------
+            - name: N8N_PORT
+              value: "5678"
+            - name: N8N_LISTEN_ADDRESS
+              value: 0.0.0.0
+            - name: N8N_DIAGNOSTICS_ENABLED
+              value: "false"
+            - name: N8N_PERSONALIZATION_ENABLED
+              value: "false"
+            - name: N8N_TEMPLATES_ENABLED
+              value: "false"
+
+            # --- n8n 2.x compatibility --------------------------------------
+            # n8n 2.0 blocks $env access from Code nodes by default. These
+            # workflows read configuration (renderer URL, Ollama endpoint, the
+            # LinkedIn autopublish switch) from the environment, so the 1.x
+            # behaviour is restored deliberately - this is the migration path
+            # documented in docs.n8n.io/changelog/v20-breaking-changes.
+            # Compensating controls: n8n has no public ingress, only admins can
+            # edit workflows, and secrets still come from the Kubernetes Secret.
+            - name: N8N_BLOCK_ENV_ACCESS_IN_NODE
+              value: "false"
+            # 2.x removes the in-memory binary mode. Filesystem mode keeps
+            # execution binaries on the n8n PVC (pruned with the execution).
+            - name: N8N_DEFAULT_BINARY_DATA_MODE
+              value: filesystem
+            # Task runners are the 2.x default; set explicitly so the behaviour
+            # is pinned rather than inherited.
+            - name: N8N_RUNNERS_ENABLED
+              value: "true"
+            - name: N8N_LOG_LEVEL
+              value: info
+            - name: GENERIC_TIMEZONE
+              value: Europe/Berlin
+            - name: EXECUTIONS_DATA_PRUNE
+              value: "true"
+            - name: EXECUTIONS_DATA_MAX_AGE
+              value: "168"
+            # --- integrations -----------------------------------------------
+            - name: RENDERER_URL
+              value: http://social-renderer:8080
+            - name: BRAND_SITE_URL
+              value: https://marafis.com
+            - name: OLLAMA_ENABLED
+              value: "false"
+            - name: OLLAMA_URL
+              value: http://social-ollama:11434
+            - name: OLLAMA_MODEL
+              value: llama3.2:3b
+            - name: LINKEDIN_API_VERSION
+              value: "202401"
+            - name: FACEBOOK_GRAPH_VERSION
+              value: v21.0
+            - name: TELEGRAM_CHAT_ID
+              valueFrom:
+                secretKeyRef:
+                  name: social-secrets
+                  key: telegram-chat-id
+            # LinkedIn automated publishing is OFF by default. Approved LinkedIn
+            # drafts wait for manual publication instead. Flip to "true" only after
+            # the Community Management API access has been approved.
+            - name: LINKEDIN_AUTOPUBLISH_ENABLED
+              value: "false"
+            - name: LINKEDIN_ACCESS_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: social-secrets
+                  key: linkedin-access-token
+                  optional: true
+            - name: LINKEDIN_ORGANIZATION_URN
+              valueFrom:
+                secretKeyRef:
+                  name: social-secrets
+                  key: linkedin-organization-urn
+                  optional: true
+            # linkedin-client-id / linkedin-client-secret are deliberately NOT injected:
+            # no workflow reads them, and environment variables are readable by any
+            # workflow editor while N8N_BLOCK_ENV_ACCESS_IN_NODE is false.
+            - name: FACEBOOK_PAGE_ID
+              valueFrom:
+                secretKeyRef:
+                  name: social-secrets
+                  key: facebook-page-id
+            - name: FACEBOOK_PAGE_ACCESS_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: social-secrets
+                  key: facebook-page-access-token
+          resources:
+            requests:
+              cpu: 200m
+              memory: 512Mi
+            limits:
+              cpu: 750m
+              memory: 1Gi
+          startupProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 10
+            failureThreshold: 30
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 60
+            periodSeconds: 20
+            timeoutSeconds: 5
+            failureThreshold: 3
+          securityContext:
+            allowPrivilegeEscalation: false
+            # n8n writes outside its home directory (cache, /tmp), so the root
+            # filesystem stays writable; PSA `restricted` does not require otherwise.
+            readOnlyRootFilesystem: false
+            capabilities:
+              drop:
+                - ALL
+            seccompProfile:
+              type: RuntimeDefault
+          volumeMounts:
+            - name: home
+              mountPath: /home/node/.n8n
+            - name: workflows
+              mountPath: /workflows
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: home
+          persistentVolumeClaim:
+            claimName: social-n8n-data
+        - name: workflows
+          configMap:
+            name: social-workflows
+        - name: migrations
+          configMap:
+            name: social-migrations
+        - name: tmp
+          emptyDir:
+            sizeLimit: 256Mi

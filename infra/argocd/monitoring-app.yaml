@@ -1,0 +1,37 @@
+# Independent monitoring stack. Must be healthy BEFORE the NII namespace is retired,
+# because the Prometheus/Grafana that live in `nii` today are the only monitoring
+# this cluster has.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: marafis-monitoring
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "6"
+    description: "Cluster monitoring - Prometheus + Grafana in namespace monitoring"
+spec:
+  project: default
+
+  source:
+    repoURL: https://github.com/marafis/marafis-infra.git
+    targetRevision: main
+    path: infra/monitoring
+
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: monitoring
+
+  syncPolicy:
+    automated:
+      # prune=false: a dropped manifest must never take the TSDB volume with it.
+      prune: false
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true
+    retry:
+      limit: 5
+      backoff:
+        duration: 5s
+        factor: 2
+        maxDuration: 3m

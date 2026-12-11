@@ -1,0 +1,22 @@
+# Hard ceiling for the whole social platform.
+# Sized from the capacity freed by NII retirement (see infra/nii-retirement/):
+#   requests.cpu 1500m  + limits.cpu 4        on a 3 x 2 vCPU cluster
+#   requests.memory 3Gi + limits.memory 6Gi   against ~9.5-10Gi usable cluster RAM
+#   persistentvolumeclaims 3 = n8n data (1Gi) + postgres (5Gi) + ollama models (8Gi)
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: social-quota
+  namespace: social
+  annotations:
+    argocd.argoproj.io/sync-wave: "-4"
+  labels:
+    app.kubernetes.io/part-of: marafis-social
+spec:
+  hard:
+    requests.cpu: "1500m"
+    requests.memory: 3Gi
+    limits.cpu: "4"
+    limits.memory: 6Gi
+    persistentvolumeclaims: "3"
+    requests.storage: 25Gi
