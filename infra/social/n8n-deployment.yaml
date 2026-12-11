@@ -226,11 +226,13 @@ spec:
                 secretKeyRef:
                   name: social-secrets
                   key: facebook-page-id
+                  optional: true
             - name: FACEBOOK_PAGE_ACCESS_TOKEN
               valueFrom:
                 secretKeyRef:
                   name: social-secrets
                   key: facebook-page-access-token
+                  optional: true
           resources:
             requests:
               cpu: 200m
