@@ -193,6 +193,14 @@ spec:
                 secretKeyRef:
                   name: social-secrets
                   key: telegram-chat-id
+            # The individual allowed to approve or confirm manual publication.
+            # Required: without it every callback is rejected (fail closed), because a
+            # group chat alone does not identify who pressed the button.
+            - name: TELEGRAM_ALLOWED_USER_ID
+              valueFrom:
+                secretKeyRef:
+                  name: social-secrets
+                  key: telegram-allowed-user-id
             # LinkedIn automated publishing is OFF by default. Approved LinkedIn
             # drafts wait for manual publication instead. Flip to "true" only after
             # the Community Management API access has been approved.
