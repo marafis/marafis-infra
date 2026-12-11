@@ -37,7 +37,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: renderer
-          image: ghcr.io/marafis/marafis-social-renderer:sha-REPLACE_ME
+          image: ghcr.io/marafis/marafis-social-renderer@sha256:8beb109268133be559e7beaa46f7f45a0c13ee7f8df90b2c0965e228eb207edf
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
