@@ -6,7 +6,7 @@ metadata:
   name: social-ollama-models
   namespace: social
   annotations:
-    argocd.argoproj.io/sync-wave: "-1"
+    argocd.argoproj.io/sync-wave: "0"
   labels:
     app.kubernetes.io/name: marafis-social
     app.kubernetes.io/component: llm
