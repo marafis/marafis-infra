@@ -1,0 +1,43 @@
+# CUTOVER STEP - NOT APPLIED BY ARGO CD.
+#
+# This file sits in a subdirectory. The monitoring Application points at
+# `infra/monitoring`, and Argo CD's directory source is NON-RECURSIVE by default
+# (no `directory.recurse`), so this manifest is inert until it is deliberately
+# moved up one level.
+#
+# That is the point: the NII Grafana already answers on grafana.marafis.com.
+# Applying a second Ingress for the same host while it is still serving traffic
+# would make the cutover racy and could serve the wrong instance mid-flight.
+#
+# Cutover sequence (perform only after the new stack is verified):
+#   1. delete the NII Ingress `grafana` in namespace `nii`
+#   2. move this file to infra/monitoring/grafana-ingress.yaml and commit
+#   3. Argo CD syncs it; DNS already points at 94.130.107.251, so no DNS change
+#
+# No `tls:` block: ingress-nginx serves the shared wildcard certificate via
+# `default-ssl-certificate: ingress-nginx/wildcard-tls`, which is the convention
+# documented in infra/README.md.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: grafana
+  namespace: monitoring
+  labels:
+    app.kubernetes.io/name: grafana
+  annotations:
+    nginx.ingress.kubernetes.io/auth-type: basic
+    nginx.ingress.kubernetes.io/auth-secret: grafana-basic-auth
+    nginx.ingress.kubernetes.io/auth-realm: "Marafis Monitoring"
+spec:
+  ingressClassName: nginx
+  rules:
+    - host: grafana.marafis.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: grafana
+                port:
+                  number: 3000

@@ -1,0 +1,87 @@
+# Deterministic branded graphics renderer (SVG -> PNG).
+# No image-generation model: SVG templates keep the output reproducible, which is
+# what allows an approval to be bound to an exact image hash.
+#
+# Image reference is intentionally a placeholder: it must be replaced with the
+# immutable reference CI publishes for a specific commit before the first sync.
+#   node scripts/pin-renderer-image.mjs --sha <full-commit-sha>
+#   node scripts/pin-renderer-image.mjs --digest sha256:<manifest-digest>
+# A tag like ":0.1.0" or ":latest" is rejected by the validation script.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: social-renderer
+  namespace: social
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+  labels:
+    app.kubernetes.io/name: marafis-social
+    app.kubernetes.io/component: renderer
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: marafis-social
+      app.kubernetes.io/component: renderer
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: marafis-social
+        app.kubernetes.io/component: renderer
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: renderer
+          image: ghcr.io/marafis/marafis-social-renderer:sha-REPLACE_ME
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8080
+          env:
+            - name: PORT
+              value: "8080"
+            - name: LOG_LEVEL
+              value: info
+          resources:
+            requests:
+              cpu: 50m
+              memory: 96Mi
+            limits:
+              cpu: 250m
+              memory: 256Mi
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 20
+            periodSeconds: 20
+            timeoutSeconds: 5
+            failureThreshold: 3
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+            seccompProfile:
+              type: RuntimeDefault
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 64Mi

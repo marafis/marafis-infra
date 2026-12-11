@@ -1,0 +1,18 @@
+# Model storage. 8Gi holds one 3B q4 model (~2.0 GiB) plus an embedding model
+# (~0.3 GiB) with headroom. Models are pulled explicitly, never at startup.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: social-ollama-models
+  namespace: social
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+  labels:
+    app.kubernetes.io/name: marafis-social
+    app.kubernetes.io/component: llm
+spec:
+  accessModes: ["ReadWriteOnce"]
+  storageClassName: local-path
+  resources:
+    requests:
+      storage: 8Gi

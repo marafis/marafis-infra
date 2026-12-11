@@ -1,0 +1,24 @@
+# Guarantees no pod in this namespace is ever BestEffort.
+# Rationale: the previous Ollama deployment had requests 0m/0Mi with an 8Gi limit,
+# which made it both invisible to the scheduler and first in line for eviction.
+apiVersion: v1
+kind: LimitRange
+metadata:
+  name: social-defaults
+  namespace: social
+  annotations:
+    argocd.argoproj.io/sync-wave: "-4"
+  labels:
+    app.kubernetes.io/part-of: marafis-social
+spec:
+  limits:
+    - type: Container
+      default:
+        cpu: 250m
+        memory: 256Mi
+      defaultRequest:
+        cpu: 50m
+        memory: 64Mi
+      max:
+        cpu: "2"
+        memory: 3Gi

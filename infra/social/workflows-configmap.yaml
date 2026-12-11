@@ -1,0 +1,1445 @@
+# GENERATED FILE - DO NOT EDIT BY HAND.
+# Source: marafis-social/n8n/workflows/*.json
+# Regenerate: node scripts/render-workflows-configmap.mjs
+#
+# Import once n8n is running:
+#   kubectl -n social exec deploy/social-n8n -- n8n import:workflow --separate --input=/workflows
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: social-workflows
+  namespace: social
+  annotations:
+    argocd.argoproj.io/sync-wave: "-3"
+  labels:
+    app.kubernetes.io/name: marafis-social
+    app.kubernetes.io/component: workflows
+data:
+  01-generate-draft.json: |
+    {
+      "name": "Social 01 - Generate Draft",
+      "nodes": [
+        {
+          "parameters": { "rule": { "interval": [ { "field": "days", "daysInterval": 1, "triggerAtHour": 7, "triggerAtMinute": 0 } ] } },
+          "id": "a1000000-0000-4000-8000-000000000001",
+          "name": "Daily 07:00",
+          "type": "n8n-nodes-base.scheduleTrigger",
+          "typeVersion": 1.2,
+          "position": [-900, 300]
+        },
+        {
+          "parameters": {
+            "operation": "executeQuery",
+            "query": "SELECT id, title, coalesce(angle, '') AS angle FROM social.topic_queue WHERE status = 'NEW' ORDER BY created_at LIMIT 1;",
+            "options": {}
+          },
+          "id": "a1000000-0000-4000-8000-000000000002",
+          "name": "Get Next Topic",
+          "type": "n8n-nodes-base.postgres",
+          "typeVersion": 2.5,
+          "position": [-680, 300],
+          "credentials": { "postgres": { "id": "REPLACE_POSTGRES_CREDENTIAL_ID", "name": "social-postgres" } }
+        },
+        {
+          "parameters": {
+            "conditions": {
+              "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "loose" },
+              "conditions": [
+                { "id": "c-topic-exists", "leftValue": "={{ $json.id }}", "rightValue": "", "operator": { "type": "string", "operation": "notEmpty", "singleValue": true } }
+              ],
+              "combinator": "and"
+            },
+            "options": {}
+          },
+          "id": "a1000000-0000-4000-8000-000000000003",
+          "name": "Topic Available",
+          "type": "n8n-nodes-base.if",
+          "typeVersion": 2,
+          "position": [-460, 300]
+        },
+        {
+          "parameters": {
+            "jsCode": "const topic = $input.first().json;\nconst prompt = [\n  'You are the technical voice of Marafis, a consultancy for integration and platform engineering.',\n  'Voice: direct, technical, no hype. Short sentences. Concrete detail. No emoji.',\n  'Write ONE LinkedIn post about: ' + topic.title,\n  'Angle: ' + (topic.angle || 'practical lessons from delivery work'),\n  'Rules: 90-140 words. No hashtags in the body. Start with a claim, not a greeting.',\n  'Return only the post text, no preamble.'\n].join('\\n');\nreturn [{ json: { prompt, topicId: topic.id, title: topic.title } }];"
+          },
+          "id": "a1000000-0000-4000-8000-000000000004",
+          "name": "Build Prompt",
+          "type": "n8n-nodes-base.code",
+          "typeVersion": 2,
+          "position": [-240, 200]
+        },
+        {
+          "parameters": {
+            "conditions": {
+              "options": { "caseSensitive": false, "leftValue": "", "typeValidation": "loose" },
+              "conditions": [
+                { "id": "c-ollama-on", "leftValue": "={{ $env.OLLAMA_ENABLED }}", "rightValue": "true", "operator": { "type": "string", "operation": "equals" } }
+              ],
+              "combinator": "and"
+            },
+            "options": {}
+          },
+          "id": "a1000000-0000-4000-8000-000000000005",
+          "name": "Ollama Enabled",
+          "type": "n8n-nodes-base.if",
+          "typeVersion": 2,
+          "position": [-20, 200]
+        },
+        {
+          "parameters": {
+            "method": "POST",
+            "url": "={{ $env.OLLAMA_URL }}/api/generate",
+            "sendBody": true,
+            "specifyBody": "json",
+            "jsonBody": "={{ JSON.stringify({ model: ($env.OLLAMA_MODEL || 'llama3.2:3b'), prompt: $json.prompt, stream: false, options: { temperature: 0.7, num_predict: 350 } }) }}",
+            "options": { "timeout": 120000 }
+          },
+          "id": "a1000000-0000-4000-8000-000000000006",
+          "name": "Ollama Generate",
+          "type": "n8n-nodes-base.httpRequest",
+          "typeVersion": 4.2,
+          "position": [200, 120],
+          "onError": "continueRegularOutput"
+        },
+        {
+          "parameters": {
+            "jsCode": "const topic = $('Get Next Topic').first().json;\nconst upstream = $input.first().json || {};\nconst llm = typeof upstream.response === 'string' ? upstream.response.trim() : '';\nconst usable = llm.length >= 40;\n\nconst fallback = [\n  'Most integration programmes do not fail on technology.',\n  '',\n  'They fail because every team keeps its own copy of the truth. Four systems, four versions of \"customer\", and a reconciliation job nobody owns.',\n  '',\n  topic.title + '.',\n  '',\n  'The fix is unglamorous: one contract, one owner, one place where the shape of the data is defined and tested. Everything else - events, retries, dashboards - is a consequence of getting that right.',\n  '',\n  'If this matches a problem you are currently living with, the write-up is linked below.'\n].join('\\n');\n\nconst body = usable ? llm : fallback;\nconst hashtags = '#platformengineering #dataengineering #marafis';\nconst cta = 'Details: ' + ($env.BRAND_SITE_URL || 'https://marafis.com');\n\nreturn [{ json: { topicId: topic.id, title: topic.title, body: body.trim(), hashtags, cta, platform: 'linkedin', templateId: 'linkedin-landscape', source: usable ? 'ollama' : 'template' } }];"
+          },
+          "id": "a1000000-0000-4000-8000-000000000007",
+          "name": "Compose Post",
+          "type": "n8n-nodes-base.code",
+          "typeVersion": 2,
+          "position": [420, 200]
+        },
+        {
+          "parameters": {
+            "method": "POST",
+            "url": "={{ $env.RENDERER_URL }}/render",
+            "sendBody": true,
+            "specifyBody": "json",
+            "jsonBody": "={{ JSON.stringify({ template: $json.templateId, format: 'png', vars: { kicker: 'Marafis - field notes', title: $json.title, subtitle: $json.body.slice(0, 110), footer: $json.hashtags, brand: 'Marafis', siteUrl: 'marafis.com', theme: 'dark' } }) }}",
+            "options": { "timeout": 60000 }
+          },
+          "id": "a1000000-0000-4000-8000-000000000008",
+          "name": "Render Image",
+          "type": "n8n-nodes-base.httpRequest",
+          "typeVersion": 4.2,
+          "position": [640, 200]
+        },
+        {
+          "parameters": {
+            "jsCode": "const rendered = $input.first().json;\nconst draft = $('Compose Post').first().json;\nif (!rendered || !rendered.png_base64) {\n  throw new Error('rasterizer_unavailable: PNG output is required for the Telegram preview. Build the renderer image with sharp, or do not send previews as photos.');\n}\nreturn [{\n  json: { ...draft, imageSha256: rendered.sha256, imageTemplate: draft.templateId },\n  binary: { data: { data: rendered.png_base64, mimeType: 'image/png', fileName: 'marafis-post.png' } }\n}];"
+          },
+          "id": "a1000000-0000-4000-8000-000000000009",
+          "name": "Prepare Binary",
+          "type": "n8n-nodes-base.code",
+          "typeVersion": 2,
+          "position": [860, 200]
+        },
+        {
+          "parameters": {
+            "jsCode": "const d = $input.first().json;\n// Values are escaped as SQL literals here because n8n's positional query parameters\n// cannot carry commas or quotes safely (post body text contains both).\nconst q = (v) => (v === null || v === undefined) ? 'NULL' : \"'\" + String(v).replace(/'/g, \"''\") + \"'\";\nconst sql = [\n  'INSERT INTO social.draft (platform, topic_id, body, hashtags, cta, template_id, image_sha256, content_hash)',\n  'VALUES (' + [q(d.platform), q(d.topicId), q(d.body), q(d.hashtags), q(d.cta), q(d.templateId), q(d.imageSha256)].join(', ') + ', social.compute_content_hash(' + [q(d.body), q(d.hashtags), q(d.cta), q(d.imageSha256)].join(', ') + '))',\n  'RETURNING id, version, left(content_hash, 8) AS hash8;'\n].join(' ');\nreturn [{ json: { sql } }];"
+          },
+          "id": "a1000000-0000-4000-8000-000000000010",
+          "name": "Build Insert SQL",
+          "type": "n8n-nodes-base.code",
+          "typeVersion": 2,
+          "position": [1080, 200]
+        },
+        {
+          "parameters": {
+            "operation": "executeQuery",
+            "query": "={{ $json.sql }}",
+            "options": {}
+          },
+          "id": "a1000000-0000-4000-8000-000000000011",
+          "name": "Insert Draft",
+          "type": "n8n-nodes-base.postgres",
+          "typeVersion": 2.5,
+          "position": [1300, 200],
+          "credentials": { "postgres": { "id": "REPLACE_POSTGRES_CREDENTIAL_ID", "name": "social-postgres" } }
+        },
+        {
+          "parameters": {
+            "jsCode": "const inserted = $input.first().json;\nconst draft = $('Prepare Binary').first().json;\nconst id = inserted.id;\nconst version = inserted.version;\nconst hash8 = inserted.hash8;\n\nconst cb = (decision) => decision + ':' + id + ':' + version + ':' + hash8;\nconst caption = [\n  'APPROVAL REQUIRED - ' + draft.platform,\n  '',\n  draft.body.slice(0, 600),\n  '',\n  draft.hashtags,\n  '',\n  'Ref: ' + hash8\n].join('\\n');\n\nreturn [{ json: {\n  draftId: id, version, hash8, chatId: String($env.TELEGRAM_CHAT_ID || ''), caption,\n  replyMarkup: JSON.stringify({ inline_keyboard: [[\n    { text: 'Approve', callback_data: cb('APPROVE') },\n    { text: 'Reject', callback_data: cb('REJECT') }\n  ]] })\n} }];"
+          },
+          "id": "a1000000-0000-4000-8000-000000000012",
+          "name": "Build Approval Message",
+          "type": "n8n-nodes-base.code",
+          "typeVersion": 2,
+          "position": [1520, 200]
+        },
+        {
+          "parameters": {
+            "operation": "sendPhoto",
+            "chatId": "={{ $json.chatId }}",
+            "binaryData": true,
+            "binaryPropertyName": "data",
+            "additionalFields": { "caption": "={{ $json.caption }}", "replyMarkup": "={{ $json.replyMarkup }}" }
+          },
+          "id": "a1000000-0000-4000-8000-000000000013",
+          "name": "Send Telegram Preview",
+          "type": "n8n-nodes-base.telegram",
+          "typeVersion": 1.2,
+          "position": [1740, 200],
+          "credentials": { "telegramApi": { "id": "REPLACE_TELEGRAM_CREDENTIAL_ID", "name": "social-telegram" } }
+        },
+        {
+          "parameters": {
+            "jsCode": "const tg = $('Send Telegram Preview').first().json || {};\nconst meta = $('Build Approval Message').first().json;\nconst res = tg.result || tg;\nconst messageId = (res && res.message_id) || tg.message_id || null;\nif (!messageId) { throw new Error('telegram_message_id_missing: cannot bind approval to a message'); }\nconst chatId = String((res && res.chat && res.chat.id) || tg.chatId || meta.chatId);\nreturn [{ json: { draftId: meta.draftId, version: meta.version, hash8: meta.hash8, chatId, messageId } }];"
+          },
+          "id": "a1000000-0000-4000-8000-000000000014",
+          "name": "Normalize Telegram Result",
+          "type": "n8n-nodes-base.code",
+          "typeVersion": 2,
+          "position": [1960, 200]
+        },
+        {
+          "parameters": {
+            "operation": "executeQuery",
+            "query": "=UPDATE social.draft SET status = 'PENDING_APPROVAL', telegram_chat_id = '{{ $json.chatId }}', telegram_message_id = {{ $json.messageId }} WHERE id = '{{ $json.draftId }}'::uuid AND status = 'DRAFT';",
+            "options": {}
+          },
+          "id": "a1000000-0000-4000-8000-000000000015",
+          "name": "Mark Pending",
+          "type": "n8n-nodes-base.postgres",
+          "typeVersion": 2.5,
+          "position": [2180, 200],
+          "credentials": { "postgres": { "id": "REPLACE_POSTGRES_CREDENTIAL_ID", "name": "social-postgres" } }
+        },
+        {
+          "parameters": {
+            "operation": "executeQuery",
+            "query": "=INSERT INTO social.audit_event (entity, entity_id, event, actor, detail) VALUES ('draft', '{{ $('Normalize Telegram Result').first().json.draftId }}'::uuid, 'preview_sent', 'system', jsonb_build_object('chat_id', '{{ $json.chatId }}', 'message_id', {{ $json.messageId }}, 'hash8', '{{ $json.hash8 }}'));",
+            "options": {}
+          },
+          "id": "a1000000-0000-4000-8000-000000000016",
+          "name": "Audit",
+          "type": "n8n-nodes-base.postgres",
+          "typeVersion": 2.5,
+          "position": [2400, 200],
+          "credentials": { "postgres": { "id": "REPLACE_POSTGRES_CREDENTIAL_ID", "name": "social-postgres" } }
+        },
+        {
+          "parameters": {},
+          "id": "a1000000-0000-4000-8000-000000000017",
+          "name": "No Topic",
+          "type": "n8n-nodes-base.noOp",
+          "typeVersion": 1,
+          "position": [-240, 420]
+        }
+      ],
+      "connections": {
+        "Daily 07:00": { "main": [[{ "node": "Get Next Topic", "type": "main", "index": 0 }]] },
+        "Get Next Topic": { "main": [[{ "node": "Topic Available", "type": "main", "index": 0 }]] },
+        "Topic Available": { "main": [
+          [{ "node": "Build Prompt", "type": "main", "index": 0 }],
+          [{ "node": "No Topic", "type": "main", "index": 0 }]
+        ] },
+        "Build Prompt": { "main": [[{ "node": "Ollama Enabled", "type": "main", "index": 0 }]] },
+        "Ollama Enabled": { "main": [
+          [{ "node": "Ollama Generate", "type": "main", "index": 0 }],
+          [{ "node": "Compose Post", "type": "main", "index": 0 }]
+        ] },
+        "Ollama Generate": { "main": [[{ "node": "Compose Post", "type": "main", "index": 0 }]] },
+        "Compose Post": { "main": [[{ "node": "Render Image", "type": "main", "index": 0 }]] },
+        "Render Image": { "main": [[{ "node": "Prepare Binary", "type": "main", "index": 0 }]] },
+        "Prepare Binary": { "main": [[{ "node": "Build Insert SQL", "type": "main", "index": 0 }]] },
+        "Build Insert SQL": { "main": [[{ "node": "Insert Draft", "type": "main", "index": 0 }]] },
+        "Insert Draft": { "main": [[{ "node": "Build Approval Message", "type": "main", "index": 0 }]] },
+        "Build Approval Message": { "main": [[{ "node": "Send Telegram Preview", "type": "main", "index": 0 }]] },
+        "Send Telegram Preview": { "main": [[{ "node": "Normalize Telegram Result", "type": "main", "index": 0 }]] },
+        "Normalize Telegram Result": { "main": [[{ "node": "Mark Pending", "type": "main", "index": 0 }]] },
+        "Mark Pending": { "main": [[{ "node": "Audit", "type": "main", "index": 0 }]] }
+      },
+      "settings": { "executionOrder": "v1" },
+      "active": false,
+      "pinData": {}
+    }
+  02-telegram-approval.json: |
+    {
+      "name": "Social 02 - Telegram Approval",
+      "nodes": [
+        {
+          "parameters": {
+            "updates": [
+              "callback_query"
+            ]
+          },
+          "id": "b2000000-0000-4000-8000-000000000001",
+          "name": "Telegram Callback",
+          "type": "n8n-nodes-base.telegramTrigger",
+          "typeVersion": 1.1,
+          "position": [
+            -820,
+            300
+          ],
+          "credentials": {
+            "telegramApi": {
+              "id": "REPLACE_TELEGRAM_CREDENTIAL_ID",
+              "name": "social-telegram"
+            }
+          }
+        },
+        {
+          "parameters": {
+            "jsCode": "const update = $input.first().json;\nconst cq = update.callback_query || {};\nconst data = String(cq.data || '');\nconst parts = data.split(':');\n\nconst base = {\n  callbackId: cq.id,\n  chatId: String((cq.message && cq.message.chat && cq.message.chat.id) || ''),\n  messageId: (cq.message && cq.message.message_id) || null,\n  actor: String((cq.from && (cq.from.username || cq.from.id)) || 'unknown')\n};\n\n// AUTHORISATION - fail closed.\n// Telegram proves the callback came from Telegram, not that the sender is allowed to\n// approve. Any member of any chat the bot has been added to can press an inline\n// button, so the originating chat must be the configured approval chat.\nconst allowedChat = String($env.TELEGRAM_CHAT_ID || '').trim();\nif (!allowedChat || base.chatId !== allowedChat) {\n  throw new Error('unauthorized_chat: callback from chat ' + base.chatId + ' is not the configured approval chat');\n}\n\nconst UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;\n\nif (parts[0] === 'PUBLISHED') {\n  if (parts.length !== 2 || !UUID.test(parts[1])) {\n    throw new Error('malformed_manual_callback:' + data.slice(0, 40));\n  }\n  return [{ json: { ...base, kind: 'manual', publicationId: parts[1] } }];\n}\n\nif (parts.length === 4) {\n  const decision = parts[0];\n  const draftId = parts[1];\n  const version = Number(parts[2]);\n  const hash8 = parts[3];\n  if (!['APPROVE', 'REJECT'].includes(decision)) throw new Error('bad_decision:' + decision);\n  if (!UUID.test(draftId)) throw new Error('bad_draft_id');\n  if (!Number.isInteger(version) || version < 1) throw new Error('bad_version');\n  if (!/^[0-9a-f]{8}$/.test(hash8)) throw new Error('bad_hash8');\n  return [{ json: { ...base, kind: 'approval', decision, draftId, version, hash8 } }];\n}\n\nthrow new Error('malformed_callback_data:' + data.slice(0, 40));\n"
+          },
+          "id": "b2000000-0000-4000-8000-000000000002",
+          "name": "Classify Callback",
+          "type": "n8n-nodes-base.code",
+          "typeVersion": 2,
+          "position": [
+            -600,
+            300
+          ]
+        },
+        {
+          "parameters": {
+            "conditions": {
+              "options": {
+                "caseSensitive": false,
+                "leftValue": "",
+                "typeValidation": "loose"
+              },
+              "conditions": [
+                {
+                  "id": "c-manual",
+                  "leftValue": "={{ $json.kind }}",
+                  "rightValue": "manual",
+                  "operator": {
+                    "type": "string",
+                    "operation": "equals"
+                  }
+                }
+              ],
+              "combinator": "and"
+            },
+            "options": {}
+          },
+          "id": "b2000000-0000-4000-8000-000000000003",
+          "name": "Manual Confirmation",
+          "type": "n8n-nodes-base.if",
+          "typeVersion": 2,
+          "position": [
+            -380,
+            300
+          ]
+        },
+        {
+          "parameters": {
+            "operation": "executeQuery",
+            "query": "=SELECT social.mark_manual_published('{{ $json.publicationId }}'::uuid, '{{ $json.actor }}', NULL, 'confirmed via Telegram') AS result;",
+            "options": {}
+          },
+          "id": "b2000000-0000-4000-8000-000000000004",
+          "name": "Mark Manual Published",
+          "type": "n8n-nodes-base.postgres",
+          "typeVersion": 2.5,
+          "position": [
+            -160,
+            180
+          ],
+          "credentials": {
+            "postgres": {
+              "id": "REPLACE_POSTGRES_CREDENTIAL_ID",
+              "name": "social-postgres"
+            }
+          }
+        },
+        {
+          "parameters": {
+            "operation": "answerCallbackQuery",
+            "callbackQueryId": "={{ $('Classify Callback').first().json.callbackId }}",
+            "additionalFields": {
+              "text": "={{ $json.result.ok ? 'Marked as published. Thank you.' : ('Could not mark as published: ' + ($json.result.reason || 'unknown')) }}"
+            }
+          },
+          "id": "b2000000-0000-4000-8000-000000000005",
+          "name": "Answer Manual",
+          "type": "n8n-nodes-base.telegram",
+          "typeVersion": 1.2,
+          "position": [
+            60,
+            180
+          ],
+          "credentials": {
+            "telegramApi": {
+              "id": "REPLACE_TELEGRAM_CREDENTIAL_ID",
+              "name": "social-telegram"
+            }
+          }
+        },
+        {
+          "parameters": {
+            "operation": "sendMessage",
+            "chatId": "={{ $('Classify Callback').first().json.chatId }}",
+            "text": "={{ $json.result.ok ? 'LinkedIn draft recorded as published manually. Nothing was sent through the API.' : 'Manual confirmation was rejected - check the publication state.' }}",
+            "additionalFields": {}
+          },
+          "id": "b2000000-0000-4000-8000-000000000006",
+          "name": "Confirm Manual In Chat",
+          "type": "n8n-nodes-base.telegram",
+          "typeVersion": 1.2,
+          "position": [
+            280,
+            180
+          ],
+          "credentials": {
+            "telegramApi": {
+              "id": "REPLACE_TELEGRAM_CREDENTIAL_ID",
+              "name": "social-telegram"
+            }
+          }
+        },
+        {
+          "parameters": {
+            "operation": "executeQuery",
+            "query": "=SELECT social.record_approval('{{ $('Classify Callback').first().json.draftId }}'::uuid, {{ $('Classify Callback').first().json.version }}, '{{ $('Classify Callback').first().json.hash8 }}', '{{ $('Classify Callback').first().json.decision }}', '{{ $('Classify Callback').first().json.actor }}', '{{ $('Classify Callback').first().json.callbackId }}', 24, {{ $env.LINKEDIN_AUTOPUBLISH_ENABLED === 'true' }}) AS result;",
+            "options": {}
+          },
+          "id": "b2000000-0000-4000-8000-000000000007",
+          "name": "Record Approval",
+          "type": "n8n-nodes-base.postgres",
+          "typeVersion": 2.5,
+          "position": [
+            -160,
+            420
+          ],
+          "credentials": {
+            "postgres": {
+              "id": "REPLACE_POSTGRES_CREDENTIAL_ID",
+              "name": "social-postgres"
+            }
+          }
+        },
+        {
+          "parameters": {
+            "conditions": {
+              "options": {
+                "caseSensitive": false,
+                "leftValue": "",
+                "typeValidation": "loose"
+              },
+              "conditions": [
+                {
+                  "id": "c-ok",
+                  "leftValue": "={{ $json.result.ok }}",
+                  "rightValue": "",
+                  "operator": {
+                    "type": "boolean",
+                    "operation": "true",
+                    "singleValue": true
+                  }
+                }
+              ],
+              "combinator": "and"
+            },
+            "options": {}
+          },
+          "id": "b2000000-0000-4000-8000-000000000008",
+          "name": "Accepted",
+          "type": "n8n-nodes-base.if",
+          "typeVersion": 2,
+          "position": [
+            60,
+            420
+          ]
+        },
+        {
+          "parameters": {
+            "operation": "answerCallbackQuery",
+            "callbackQueryId": "={{ $('Classify Callback').first().json.callbackId }}",
+            "additionalFields": {
+              "text": "={{ $json.result.decision === 'APPROVE' ? ($json.result.manual_only ? 'Approved - manual LinkedIn publication required' : 'Approved - queued for publishing') : 'Rejected - will not publish' }}"
+            }
+          },
+          "id": "b2000000-0000-4000-8000-000000000009",
+          "name": "Answer Accepted",
+          "type": "n8n-nodes-base.telegram",
+          "typeVersion": 1.2,
+          "position": [
+            280,
+            320
+          ],
+          "credentials": {
+            "telegramApi": {
+              "id": "REPLACE_TELEGRAM_CREDENTIAL_ID",
+              "name": "social-telegram"
+            }
+          }
+        },
+        {
+          "parameters": {
+            "operation": "sendMessage",
+            "chatId": "={{ $('Classify Callback').first().json.chatId }}",
+            "text": "={{ $json.result.manual_only ? ('Approved version ' + $json.result.version + '. LinkedIn automated publishing is disabled, so it is queued for manual publication.') : ($json.result.decision === 'APPROVE' ? ('Approved version ' + $json.result.version + '. Publishing will start at the scheduled time.') : ('Rejected version ' + $json.result.version + '. Nothing will be published.')) }}",
+            "additionalFields": {}
+          },
+          "id": "b2000000-0000-4000-8000-000000000010",
+          "name": "Confirm In Chat",
+          "type": "n8n-nodes-base.telegram",
+          "typeVersion": 1.2,
+          "position": [
+            500,
+            320
+          ],
+          "credentials": {
+            "telegramApi": {
+              "id": "REPLACE_TELEGRAM_CREDENTIAL_ID",
+              "name": "social-telegram"
+            }
+          }
+        },
+        {
+          "parameters": {
+            "operation": "answerCallbackQuery",
+            "callbackQueryId": "={{ $('Classify Callback').first().json.callbackId }}",
+            "additionalFields": {
+              "text": "={{ 'Stale approval (' + $json.result.reason + ') - this draft has changed or is no longer pending. Nothing was published.' }}"
+            }
+          },
+          "id": "b2000000-0000-4000-8000-000000000011",
+          "name": "Answer Stale",
+          "type": "n8n-nodes-base.telegram",
+          "typeVersion": 1.2,
+          "position": [
+            280,
+            540
+          ],
+          "credentials": {
+            "telegramApi": {
+              "id": "REPLACE_TELEGRAM_CREDENTIAL_ID",
+              "name": "social-telegram"
+            }
+          }
+        },
+        {
+          "parameters": {
+            "operation": "executeQuery",
+            "query": "=INSERT INTO social.audit_event (entity, entity_id, event, actor, detail) VALUES ('draft', '{{ $('Classify Callback').first().json.draftId }}'::uuid, 'approval_rejected_stale', '{{ $('Classify Callback').first().json.actor }}', jsonb_build_object('reason', '{{ $json.result.reason }}', 'callback_version', {{ $('Classify Callback').first().json.version }}, 'callback_hash8', '{{ $('Classify Callback').first().json.hash8 }}'));",
+            "options": {}
+          },
+          "id": "b2000000-0000-4000-8000-000000000012",
+          "name": "Audit Stale",
+          "type": "n8n-nodes-base.postgres",
+          "typeVersion": 2.5,
+          "position": [
+            500,
+            540
+          ],
+          "credentials": {
+            "postgres": {
+              "id": "REPLACE_POSTGRES_CREDENTIAL_ID",
+              "name": "social-postgres"
+            }
+          }
+        }
+      ],
+      "connections": {
+        "Telegram Callback": {
+          "main": [
+            [
+              {
+                "node": "Classify Callback",
+                "type": "main",
+                "index": 0
+              }
+            ]
+          ]
+        },
+        "Classify Callback": {
+          "main": [
+            [
+              {
+                "node": "Manual Confirmation",
+                "type": "main",
+                "index": 0
+              }
+            ]
+          ]
+        },
+        "Manual Confirmation": {
+          "main": [
+            [
+              {
+                "node": "Mark Manual Published",
+                "type": "main",
+                "index": 0
+              }
+            ],
+            [
+              {
+                "node": "Record Approval",
+                "type": "main",
+                "index": 0
+              }
+            ]
+          ]
+        },
+        "Mark Manual Published": {
+          "main": [
+            [
+              {
+                "node": "Answer Manual",
+                "type": "main",
+                "index": 0
+              }
+            ]
+          ]
+        },
+        "Answer Manual": {
+          "main": [
+            [
+              {
+                "node": "Confirm Manual In Chat",
+                "type": "main",
+                "index": 0
+              }
+            ]
+          ]
+        },
+        "Record Approval": {
+          "main": [
+            [
+              {
+                "node": "Accepted",
+                "type": "main",
+                "index": 0
+              }
+            ]
+          ]
+        },
+        "Accepted": {
+          "main": [
+            [
+              {
+                "node": "Answer Accepted",
+                "type": "main",
+                "index": 0
+              }
+            ],
+            [
+              {
+                "node": "Answer Stale",
+                "type": "main",
+                "index": 0
+              }
+            ]
+          ]
+        },
+        "Answer Accepted": {
+          "main": [
+            [
+              {
+                "node": "Confirm In Chat",
+                "type": "main",
+                "index": 0
+              }
+            ]
+          ]
+        },
+        "Answer Stale": {
+          "main": [
+            [
+              {
+                "node": "Audit Stale",
+                "type": "main",
+                "index": 0
+              }
+            ]
+          ]
+        }
+      },
+      "settings": {
+        "executionOrder": "v1"
+      },
+      "active": false,
+      "pinData": {}
+    }
+  03-publish.json: |
+    {
+      "name": "Social 03 - Publish",
+      "nodes": [
+        {
+          "parameters": {
+            "rule": {
+              "interval": [
+                {
+                  "field": "minutes",
+                  "minutesInterval": 2
+                }
+              ]
+            }
+          },
+          "id": "c3000000-0000-4000-8000-000000000001",
+          "name": "Every 2 Minutes",
+          "type": "n8n-nodes-base.scheduleTrigger",
+          "typeVersion": 1.2,
+          "position": [
+            -800,
+            300
+          ]
+        },
+        {
+          "parameters": {
+            "operation": "executeQuery",
+            "query": "=SELECT * FROM social.claim_due_drafts(1, 24, {{ $env.LINKEDIN_AUTOPUBLISH_ENABLED === 'true' }});",
+            "options": {}
+          },
+          "id": "c3000000-0000-4000-8000-000000000002",
+          "name": "Claim Due",
+          "type": "n8n-nodes-base.postgres",
+          "typeVersion": 2.5,
+          "position": [
+            -580,
+            300
+          ],
+          "credentials": {
+            "postgres": {
+              "id": "REPLACE_POSTGRES_CREDENTIAL_ID",
+              "name": "social-postgres"
+            }
+          }
+        },
+        {
+          "parameters": {
+            "conditions": {
+              "options": {
+                "caseSensitive": true,
+                "leftValue": "",
+                "typeValidation": "loose"
+              },
+              "conditions": [
+                {
+                  "id": "c-claimed",
+                  "leftValue": "={{ $json.publication_id }}",
+                  "rightValue": "",
+                  "operator": {
+                    "type": "string",
+                    "operation": "notEmpty",
+                    "singleValue": true
+                  }
+                }
+              ],
+              "combinator": "and"
+            },
+            "options": {}
+          },
+          "id": "c3000000-0000-4000-8000-000000000003",
+          "name": "Claimed",
+          "type": "n8n-nodes-base.if",
+          "typeVersion": 2,
+          "position": [
+            -360,
+            300
+          ]
+        },
+        {
+          "parameters": {
+            "conditions": {
+              "options": {
+                "caseSensitive": false,
+                "leftValue": "",
+                "typeValidation": "loose"
+              },
+              "conditions": [
+                {
+                  "id": "c-linkedin",
+                  "leftValue": "={{ $json.platform }}",
+                  "rightValue": "linkedin",
+                  "operator": {
+                    "type": "string",
+                    "operation": "equals"
+                  }
+                }
+              ],
+              "combinator": "and"
+            },
+            "options": {}
+          },
+          "id": "c3000000-0000-4000-8000-000000000004",
+          "name": "Platform LinkedIn",
+          "type": "n8n-nodes-base.if",
+          "typeVersion": 2,
+          "position": [
+            -140,
+            300
+          ]
+        },
+        {
+          "parameters": {
+            "method": "POST",
+            "url": "https://api.linkedin.com/rest/posts",
+            "sendHeaders": true,
+            "headerParameters": {
+              "parameters": [
+                {
+                  "name": "Authorization",
+                  "value": "=Bearer {{ $env.LINKEDIN_ACCESS_TOKEN }}"
+                },
+                {
+                  "name": "LinkedIn-Version",
+                  "value": "={{ $env.LINKEDIN_API_VERSION }}"
+                },
+                {
+                  "name": "X-Restli-Protocol-Version",
+                  "value": "2.0.0"
+                },
+                {
+                  "name": "X-Restli-Idempotency-Key",
+                  "value": "={{ $json.idempotency_key }}"
+                }
+              ]
+            },
+            "sendBody": true,
+            "specifyBody": "json",
+            "jsonBody": "={{ JSON.stringify({ author: $env.LINKEDIN_ORGANIZATION_URN, commentary: ($json.body + '\\n\\n' + $json.hashtags + '\\n' + $json.cta), visibility: 'PUBLIC', distribution: { feedDistribution: 'MAIN_FEED' }, lifecycleState: 'PUBLISHED', isReshareDisabledByAuthor: false }) }}",
+            "options": {
+              "timeout": 30000
+            }
+          },
+          "id": "c3000000-0000-4000-8000-000000000005",
+          "name": "LinkedIn Publish",
+          "type": "n8n-nodes-base.httpRequest",
+          "typeVersion": 4.2,
+          "position": [
+            80,
+            200
+          ],
+          "onError": "continueRegularOutput"
+        },
+        {
+          "parameters": {
+            "method": "POST",
+            "url": "=https://graph.facebook.com/{{ $env.FACEBOOK_GRAPH_VERSION }}/{{ $env.FACEBOOK_PAGE_ID }}/feed",
+            "sendHeaders": true,
+            "headerParameters": {
+              "parameters": [
+                {
+                  "name": "Authorization",
+                  "value": "=Bearer {{ $env.FACEBOOK_PAGE_ACCESS_TOKEN }}"
+                }
+              ]
+            },
+            "sendBody": true,
+            "specifyBody": "json",
+            "jsonBody": "={{ JSON.stringify({ message: ($json.body + '\\n\\n' + $json.hashtags + '\\n' + $json.cta) }) }}",
+            "options": {
+              "timeout": 30000
+            }
+          },
+          "id": "c3000000-0000-4000-8000-000000000006",
+          "name": "Facebook Publish",
+          "type": "n8n-nodes-base.httpRequest",
+          "typeVersion": 4.2,
+          "position": [
+            80,
+            420
+          ],
+          "onError": "continueRegularOutput"
+        },
+        {
+          "parameters": {
+            "jsCode": "const claim = $('Claim Due').first().json;\nconst resp = $input.first().json || {};\nconst lit = (v) => (v === null || v === undefined) ? 'NULL' : \"'\" + String(v).replace(/'/g, \"''\") + \"'\";\n\nconst httpCode = Number(resp.httpCode || (resp.error && (resp.error.httpCode || resp.error.status)) || 0);\nconst rawMsg = resp.error ? (resp.error.message || JSON.stringify(resp.error)) : '';\nconst msg = String(rawMsg).replace(/\\s+/g, ' ').slice(0, 300);\n\nlet state;\nlet postId = null;\nlet retry = null;\nlet note = null;\n\nif (!resp.error) {\n  postId = resp.id || (resp.headers && (resp.headers['x-restli-id'] || resp.headers['X-Restli-Id'])) || null;\n  if (postId) {\n    state = 'CONFIRMED';\n  } else {\n    state = 'UNKNOWN';\n    note = 'success response without a platform id - manual verification required';\n  }\n} else if (httpCode === 401 || httpCode === 403) {\n  state = 'FAILED';\n  note = 'authentication/permission (' + httpCode + '): ' + msg;\n} else if (httpCode === 429 || httpCode >= 500) {\n  state = 'READY';\n  note = 'transient ' + httpCode + ': ' + msg;\n  const attempts = claim.attempts || 1;\n  retry = Math.min(60, attempts * attempts);\n} else if (httpCode === 0) {\n  state = 'UNKNOWN';\n  note = 'ambiguous transport failure (no HTTP status): ' + msg;\n} else {\n  state = 'FAILED';\n  note = 'rejected ' + httpCode + ': ' + msg;\n}\n\nconst sql = \"SELECT social.settle_publication('\" + claim.publication_id + \"'::uuid, '\" + state + \"', \"\n  + (postId ? lit(postId) : 'NULL') + \", NULL::jsonb, \"\n  + (note ? lit(note) : 'NULL') + \", \"\n  + (retry === null ? 'NULL' : String(retry)) + \") AS result;\";\n\nreturn [{ json: { state, note, postId, retry, sql } }];"
+          },
+          "id": "c3000000-0000-4000-8000-000000000007",
+          "name": "Classify LinkedIn",
+          "type": "n8n-nodes-base.code",
+          "typeVersion": 2,
+          "position": [
+            300,
+            200
+          ]
+        },
+        {
+          "parameters": {
+            "jsCode": "const claim = $('Claim Due').first().json;\nconst resp = $input.first().json || {};\nconst lit = (v) => (v === null || v === undefined) ? 'NULL' : \"'\" + String(v).replace(/'/g, \"''\") + \"'\";\n\nconst httpCode = Number(resp.httpCode || (resp.error && (resp.error.httpCode || resp.error.status)) || 0);\nconst rawMsg = resp.error ? (resp.error.message || JSON.stringify(resp.error)) : '';\nconst msg = String(rawMsg).replace(/\\s+/g, ' ').slice(0, 300);\n\nlet state;\nlet postId = null;\nlet retry = null;\nlet note = null;\n\nif (!resp.error) {\n  postId = resp.id || (resp.headers && (resp.headers['x-restli-id'] || resp.headers['X-Restli-Id'])) || null;\n  if (postId) {\n    state = 'CONFIRMED';\n  } else {\n    state = 'UNKNOWN';\n    note = 'success response without a platform id - manual verification required';\n  }\n} else if (httpCode === 401 || httpCode === 403) {\n  state = 'FAILED';\n  note = 'authentication/permission (' + httpCode + '): ' + msg;\n} else if (httpCode === 429 || httpCode >= 500) {\n  state = 'READY';\n  note = 'transient ' + httpCode + ': ' + msg;\n  const attempts = claim.attempts || 1;\n  retry = Math.min(60, attempts * attempts);\n} else if (httpCode === 0) {\n  state = 'UNKNOWN';\n  note = 'ambiguous transport failure (no HTTP status): ' + msg;\n} else {\n  state = 'FAILED';\n  note = 'rejected ' + httpCode + ': ' + msg;\n}\n\nconst sql = \"SELECT social.settle_publication('\" + claim.publication_id + \"'::uuid, '\" + state + \"', \"\n  + (postId ? lit(postId) : 'NULL') + \", NULL::jsonb, \"\n  + (note ? lit(note) : 'NULL') + \", \"\n  + (retry === null ? 'NULL' : String(retry)) + \") AS result;\";\n\nreturn [{ json: { state, note, postId, retry, sql } }];"
+          },
+          "id": "c3000000-0000-4000-8000-000000000008",
+          "name": "Classify Facebook",
+          "type": "n8n-nodes-base.code",
+          "typeVersion": 2,
+          "position": [
+            300,
+            420
+          ]
+        },
+        {
+          "parameters": {
+            "operation": "executeQuery",
+            "query": "={{ $json.sql }}",
+            "options": {}
+          },
+          "id": "c3000000-0000-4000-8000-000000000009",
+          "name": "Settle LinkedIn",
+          "type": "n8n-nodes-base.postgres",
+          "typeVersion": 2.5,
+          "position": [
+            520,
+            200
+          ],
+          "credentials": {
+            "postgres": {
+              "id": "REPLACE_POSTGRES_CREDENTIAL_ID",
+              "name": "social-postgres"
+            }
+          }
+        },
+        {
+          "parameters": {
+            "operation": "executeQuery",
+            "query": "={{ $json.sql }}",
+            "options": {}
+          },
+          "id": "c3000000-0000-4000-8000-000000000010",
+          "name": "Settle Facebook",
+          "type": "n8n-nodes-base.postgres",
+          "typeVersion": 2.5,
+          "position": [
+            520,
+            420
+          ],
+          "credentials": {
+            "postgres": {
+              "id": "REPLACE_POSTGRES_CREDENTIAL_ID",
+              "name": "social-postgres"
+            }
+          }
+        },
+        {
+          "parameters": {},
+          "id": "c3000000-0000-4000-8000-000000000011",
+          "name": "Nothing Due",
+          "type": "n8n-nodes-base.noOp",
+          "typeVersion": 1,
+          "position": [
+            -140,
+            520
+          ]
+        },
+        {
+          "parameters": {
+            "jsCode": "// Second line of defence for LinkedIn.\n//\n// Gate 1 lives in SQL: claim_due_drafts() never returns a LinkedIn publication\n// unless p_linkedin_autopublish is true, and manual approvals are stored in the\n// MANUAL state which is never claimed at all.\n// Gate 2 is this node: if a LinkedIn claim ever reaches the publisher anyway, it\n// stops here instead of calling the API.\nconst claim = $('Claim Due').first().json;\nconst raw = String($env.LINKEDIN_AUTOPUBLISH_ENABLED || 'false').trim().toLowerCase();\nconst enabled = raw === 'true';\nconst platform = String(claim.platform || '').toLowerCase();\nconst allow = platform !== 'linkedin' || enabled;\n\nreturn [{ json: { allow, platform, enabled } }];"
+          },
+          "id": "c3000000-0000-4000-8000-000000000012",
+          "name": "Autopublish Guard",
+          "type": "n8n-nodes-base.code",
+          "typeVersion": 2,
+          "position": [
+            -140,
+            140
+          ]
+        },
+        {
+          "parameters": {},
+          "id": "c3000000-0000-4000-8000-000000000013",
+          "name": "Manual Publication Only",
+          "type": "n8n-nodes-base.noOp",
+          "typeVersion": 1,
+          "position": [
+            80,
+            560
+          ]
+        }
+      ],
+      "connections": {
+        "Every 2 Minutes": {
+          "main": [
+            [
+              {
+                "node": "Claim Due",
+                "type": "main",
+                "index": 0
+              }
+            ]
+          ]
+        },
+        "Claim Due": {
+          "main": [
+            [
+              {
+                "node": "Claimed",
+                "type": "main",
+                "index": 0
+              }
+            ]
+          ]
+        },
+        "Claimed": {
+          "main": [
+            [
+              {
+                "node": "Platform LinkedIn",
+                "type": "main",
+                "index": 0
+              }
+            ],
+            [
+              {
+                "node": "Nothing Due",
+                "type": "main",
+                "index": 0
+              }
+            ]
+          ]
+        },
+        "Platform LinkedIn": {
+          "main": [
+            [
+              {
+                "node": "Autopublish Guard",
+                "type": "main",
+                "index": 0
+              }
+            ],
+            [
+              {
+                "node": "Facebook Publish",
+                "type": "main",
+                "index": 0
+              }
+            ]
+          ]
+        },
+        "LinkedIn Publish": {
+          "main": [
+            [
+              {
+                "node": "Classify LinkedIn",
+                "type": "main",
+                "index": 0
+              }
+            ]
+          ]
+        },
+        "Facebook Publish": {
+          "main": [
+            [
+              {
+                "node": "Classify Facebook",
+                "type": "main",
+                "index": 0
+              }
+            ]
+          ]
+        },
+        "Classify LinkedIn": {
+          "main": [
+            [
+              {
+                "node": "Settle LinkedIn",
+                "type": "main",
+                "index": 0
+              }
+            ]
+          ]
+        },
+        "Classify Facebook": {
+          "main": [
+            [
+              {
+                "node": "Settle Facebook",
+                "type": "main",
+                "index": 0
+              }
+            ]
+          ]
+        },
+        "Autopublish Guard": {
+          "main": [
+            [
+              {
+                "node": "LinkedIn Publish",
+                "type": "main",
+                "index": 0
+              }
+            ],
+            [
+              {
+                "node": "Manual Publication Only",
+                "type": "main",
+                "index": 0
+              }
+            ]
+          ]
+        }
+      },
+      "settings": {
+        "executionOrder": "v1"
+      },
+      "active": false,
+      "pinData": {}
+    }
+  04-reconcile-unknown.json: |
+    {
+      "name": "Social 04 - Reconcile Unknown",
+      "nodes": [
+        {
+          "parameters": { "rule": { "interval": [ { "field": "hours", "hoursInterval": 1 } ] } },
+          "id": "d4000000-0000-4000-8000-000000000001",
+          "name": "Hourly",
+          "type": "n8n-nodes-base.scheduleTrigger",
+          "typeVersion": 1.2,
+          "position": [-800, 300]
+        },
+        {
+          "parameters": { "operation": "executeQuery", "query": "SELECT social.expire_stale_drafts(24) AS expired;", "options": {} },
+          "id": "d4000000-0000-4000-8000-000000000002",
+          "name": "Expire Stale Drafts",
+          "type": "n8n-nodes-base.postgres",
+          "typeVersion": 2.5,
+          "position": [-560, 140],
+          "credentials": { "postgres": { "id": "REPLACE_POSTGRES_CREDENTIAL_ID", "name": "social-postgres" } }
+        },
+        {
+          "parameters": {
+            "operation": "executeQuery",
+            "query": "SELECT p.id AS publication_id, p.platform, p.attempts, p.idempotency_key, d.body, d.hashtags, d.cta FROM social.publication p JOIN social.draft d ON d.id = p.draft_id WHERE p.state = 'UNKNOWN' AND p.last_attempt_at < now() - interval '15 minutes' ORDER BY p.last_attempt_at LIMIT 1;",
+            "options": {}
+          },
+          "id": "d4000000-0000-4000-8000-000000000003",
+          "name": "Get Unknown",
+          "type": "n8n-nodes-base.postgres",
+          "typeVersion": 2.5,
+          "position": [-560, 380],
+          "credentials": { "postgres": { "id": "REPLACE_POSTGRES_CREDENTIAL_ID", "name": "social-postgres" } }
+        },
+        {
+          "parameters": {
+            "conditions": {
+              "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "loose" },
+              "conditions": [
+                { "id": "c-found", "leftValue": "={{ $json.publication_id }}", "rightValue": "", "operator": { "type": "string", "operation": "notEmpty", "singleValue": true } }
+              ],
+              "combinator": "and"
+            },
+            "options": {}
+          },
+          "id": "d4000000-0000-4000-8000-000000000004",
+          "name": "Found Unknown",
+          "type": "n8n-nodes-base.if",
+          "typeVersion": 2,
+          "position": [-340, 380]
+        },
+        {
+          "parameters": {
+            "conditions": {
+              "options": { "caseSensitive": false, "leftValue": "", "typeValidation": "loose" },
+              "conditions": [
+                { "id": "c-fb", "leftValue": "={{ $json.platform }}", "rightValue": "facebook", "operator": { "type": "string", "operation": "equals" } }
+              ],
+              "combinator": "and"
+            },
+            "options": {}
+          },
+          "id": "d4000000-0000-4000-8000-000000000005",
+          "name": "Is Facebook",
+          "type": "n8n-nodes-base.if",
+          "typeVersion": 2,
+          "position": [-120, 380]
+        },
+        {
+          "parameters": {
+            "url": "=https://graph.facebook.com/{{ $env.FACEBOOK_GRAPH_VERSION }}/{{ $env.FACEBOOK_PAGE_ID }}/feed?fields=id,message,created_time&limit=15",
+            "sendHeaders": true,
+            "headerParameters": {
+              "parameters": [
+                { "name": "Authorization", "value": "=Bearer {{ $env.FACEBOOK_PAGE_ACCESS_TOKEN }}" }
+              ]
+            },
+            "options": { "timeout": 30000 }
+          },
+          "id": "d4000000-0000-4000-8000-000000000006",
+          "name": "Facebook Lookup",
+          "type": "n8n-nodes-base.httpRequest",
+          "typeVersion": 4.2,
+          "position": [100, 300],
+          "onError": "continueRegularOutput"
+        },
+        {
+          "parameters": { "jsCode": "const pub = $('Get Unknown').first().json;\nconst resp = $input.first().json || {};\nconst lit = (v) => (v === null || v === undefined) ? 'NULL' : \"'\" + String(v).replace(/'/g, \"''\") + \"'\";\n\nconst needle = String(pub.body || '').slice(0, 80).trim();\nconst items = Array.isArray(resp.data) ? resp.data : [];\nconst match = items.find((item) => String(item.message || '').includes(needle));\n\nlet state;\nlet postId = null;\nlet retry = null;\nlet note = null;\n\nif (match) {\n  state = 'CONFIRMED';\n  postId = match.id;\n  note = 'reconciled from page feed';\n} else if ((pub.attempts || 0) >= 3) {\n  state = 'FAILED';\n  note = 'not present on the Page feed after 3 attempts - human review required';\n} else {\n  state = 'READY';\n  note = 'not present on the Page feed yet; retry scheduled';\n  retry = 15;\n}\n\nconst sql = \"SELECT social.settle_publication('\" + pub.publication_id + \"'::uuid, '\" + state + \"', \"\n  + (postId ? lit(postId) : 'NULL') + \", NULL::jsonb, \"\n  + (note ? lit(note) : 'NULL') + \", \"\n  + (retry === null ? 'NULL' : String(retry)) + \") AS result;\";\n\nreturn [{ json: { state, postId, retry, note, sql } }];" },
+          "id": "d4000000-0000-4000-8000-000000000007",
+          "name": "Classify Facebook",
+          "type": "n8n-nodes-base.code",
+          "typeVersion": 2,
+          "position": [320, 300]
+        },
+        {
+          "parameters": {
+            "jsCode": "const pub = $('Get Unknown').first().json;\nconst attempts = pub.attempts || 0;\nconst lit = (v) => (v === null || v === undefined) ? 'NULL' : \"'\" + String(v).replace(/'/g, \"''\") + \"'\";\n\n// LinkedIn exposes no lookup-by-idempotency-key endpoint, so an ambiguous\n// result cannot be reconciled automatically. After 3 attempts it becomes a\n// human decision. It is NEVER retried automatically.\nif (attempts < 3) {\n  return [{ json: { state: 'UNKNOWN', skipped: true, sql: 'SELECT 1 AS skipped;' } }];\n}\n\nconst note = 'LinkedIn has no lookup-by-key endpoint; manual verification required before any retry';\nconst sql = \"SELECT social.settle_publication('\" + pub.publication_id + \"'::uuid, 'FAILED', NULL, NULL::jsonb, \" + lit(note) + \", NULL) AS result;\";\nreturn [{ json: { state: 'FAILED', skipped: false, note, sql } }];"
+          },
+          "id": "d4000000-0000-4000-8000-000000000008",
+          "name": "LinkedIn Manual Review",
+          "type": "n8n-nodes-base.code",
+          "typeVersion": 2,
+          "position": [320, 480]
+        },
+        {
+          "parameters": { "operation": "executeQuery", "query": "={{ $json.sql }}", "options": {} },
+          "id": "d4000000-0000-4000-8000-000000000009",
+          "name": "Settle Facebook",
+          "type": "n8n-nodes-base.postgres",
+          "typeVersion": 2.5,
+          "position": [540, 300],
+          "credentials": { "postgres": { "id": "REPLACE_POSTGRES_CREDENTIAL_ID", "name": "social-postgres" } }
+        },
+        {
+          "parameters": { "operation": "executeQuery", "query": "={{ $json.sql }}", "options": {} },
+          "id": "d4000000-0000-4000-8000-000000000010",
+          "name": "Settle LinkedIn",
+          "type": "n8n-nodes-base.postgres",
+          "typeVersion": 2.5,
+          "position": [540, 480],
+          "credentials": { "postgres": { "id": "REPLACE_POSTGRES_CREDENTIAL_ID", "name": "social-postgres" } }
+        },
+        {
+          "parameters": {},
+          "id": "d4000000-0000-4000-8000-000000000011",
+          "name": "Nothing Unknown",
+          "type": "n8n-nodes-base.noOp",
+          "typeVersion": 1,
+          "position": [-120, 560]
+        }
+      ],
+      "connections": {
+        "Hourly": { "main": [[
+          { "node": "Expire Stale Drafts", "type": "main", "index": 0 },
+          { "node": "Get Unknown", "type": "main", "index": 0 }
+        ]] },
+        "Get Unknown": { "main": [[{ "node": "Found Unknown", "type": "main", "index": 0 }]] },
+        "Found Unknown": { "main": [
+          [{ "node": "Is Facebook", "type": "main", "index": 0 }],
+          [{ "node": "Nothing Unknown", "type": "main", "index": 0 }]
+        ] },
+        "Is Facebook": { "main": [
+          [{ "node": "Facebook Lookup", "type": "main", "index": 0 }],
+          [{ "node": "LinkedIn Manual Review", "type": "main", "index": 0 }]
+        ] },
+        "Facebook Lookup": { "main": [[{ "node": "Classify Facebook", "type": "main", "index": 0 }]] },
+        "Classify Facebook": { "main": [[{ "node": "Settle Facebook", "type": "main", "index": 0 }]] },
+        "LinkedIn Manual Review": { "main": [[{ "node": "Settle LinkedIn", "type": "main", "index": 0 }]] }
+      },
+      "settings": { "executionOrder": "v1" },
+      "active": false,
+      "pinData": {}
+    }
+  05-manual-linkedin-queue.json: |
+    {
+      "name": "Social 05 - Manual LinkedIn Queue",
+      "nodes": [
+        {
+          "parameters": {
+            "rule": {
+              "interval": [
+                {
+                  "field": "days",
+                  "daysInterval": 1,
+                  "triggerAtHour": 9,
+                  "triggerAtMinute": 0
+                }
+              ]
+            }
+          },
+          "id": "e5000000-0000-4000-8000-000000000001",
+          "name": "Daily 09:00",
+          "type": "n8n-nodes-base.scheduleTrigger",
+          "typeVersion": 1.2,
+          "position": [
+            -700,
+            300
+          ]
+        },
+        {
+          "parameters": {
+            "operation": "executeQuery",
+            "query": "SELECT publication_id, draft_id, platform, version, hash8, body, hashtags, cta, age_hours FROM social.v_manual_queue LIMIT 1;",
+            "options": {}
+          },
+          "id": "e5000000-0000-4000-8000-000000000002",
+          "name": "Get Oldest Manual",
+          "type": "n8n-nodes-base.postgres",
+          "typeVersion": 2.5,
+          "position": [
+            -480,
+            300
+          ],
+          "credentials": {
+            "postgres": {
+              "id": "REPLACE_POSTGRES_CREDENTIAL_ID",
+              "name": "social-postgres"
+            }
+          }
+        },
+        {
+          "parameters": {
+            "conditions": {
+              "options": {
+                "caseSensitive": true,
+                "leftValue": "",
+                "typeValidation": "loose"
+              },
+              "conditions": [
+                {
+                  "id": "c-waiting",
+                  "leftValue": "={{ $json.publication_id }}",
+                  "rightValue": "",
+                  "operator": {
+                    "type": "string",
+                    "operation": "notEmpty",
+                    "singleValue": true
+                  }
+                }
+              ],
+              "combinator": "and"
+            },
+            "options": {}
+          },
+          "id": "e5000000-0000-4000-8000-000000000003",
+          "name": "Manual Waiting",
+          "type": "n8n-nodes-base.if",
+          "typeVersion": 2,
+          "position": [
+            -260,
+            300
+          ]
+        },
+        {
+          "parameters": {
+            "jsCode": "const q = $input.first().json;\nconst lines = [\n  'MANUAL PUBLICATION REQUIRED - LinkedIn Company Page',\n  '',\n  q.body,\n  '',\n  q.hashtags || '',\n  q.cta || '',\n  '',\n  'Ref: ' + q.hash8 + '   (graphic: the approval message in this chat with the same Ref)',\n  'Queued ' + (q.age_hours || 0) + ' h ago',\n  '',\n  'Publish on linkedin.com under the Marafis page, then press the button below.'\n];\nconst replyMarkup = JSON.stringify({ inline_keyboard: [[{ text: 'Mark as published', callback_data: 'PUBLISHED:' + q.publication_id }]] });\nreturn [{ json: {\n  publicationId: q.publication_id,\n  chatId: String($env.TELEGRAM_CHAT_ID || ''),\n  text: lines.filter((l) => l !== null && l !== undefined).join('\\n'),\n  replyMarkup\n} }];"
+          },
+          "id": "e5000000-0000-4000-8000-000000000004",
+          "name": "Build Reminder",
+          "type": "n8n-nodes-base.code",
+          "typeVersion": 2,
+          "position": [
+            -40,
+            200
+          ]
+        },
+        {
+          "parameters": {
+            "operation": "sendMessage",
+            "chatId": "={{ $json.chatId }}",
+            "text": "={{ $json.text }}",
+            "additionalFields": {
+              "replyMarkup": "={{ $json.replyMarkup }}"
+            }
+          },
+          "id": "e5000000-0000-4000-8000-000000000005",
+          "name": "Send Reminder",
+          "type": "n8n-nodes-base.telegram",
+          "typeVersion": 1.2,
+          "position": [
+            180,
+            200
+          ],
+          "credentials": {
+            "telegramApi": {
+              "id": "REPLACE_TELEGRAM_CREDENTIAL_ID",
+              "name": "social-telegram"
+            }
+          }
+        },
+        {
+          "parameters": {
+            "operation": "executeQuery",
+            "query": "=INSERT INTO social.audit_event (entity, entity_id, event, actor, detail) VALUES ('publication', '{{ $('Build Reminder').first().json.publicationId }}'::uuid, 'manual_reminder_sent', 'system', jsonb_build_object('channel', 'telegram'));",
+            "options": {}
+          },
+          "id": "e5000000-0000-4000-8000-000000000006",
+          "name": "Audit Reminder",
+          "type": "n8n-nodes-base.postgres",
+          "typeVersion": 2.5,
+          "position": [
+            400,
+            200
+          ],
+          "credentials": {
+            "postgres": {
+              "id": "REPLACE_POSTGRES_CREDENTIAL_ID",
+              "name": "social-postgres"
+            }
+          }
+        },
+        {
+          "parameters": {},
+          "id": "e5000000-0000-4000-8000-000000000007",
+          "name": "Nothing Waiting",
+          "type": "n8n-nodes-base.noOp",
+          "typeVersion": 1,
+          "position": [
+            -40,
+            420
+          ]
+        }
+      ],
+      "connections": {
+        "Daily 09:00": {
+          "main": [
+            [
+              {
+                "node": "Get Oldest Manual",
+                "type": "main",
+                "index": 0
+              }
+            ]
+          ]
+        },
+        "Get Oldest Manual": {
+          "main": [
+            [
+              {
+                "node": "Manual Waiting",
+                "type": "main",
+                "index": 0
+              }
+            ]
+          ]
+        },
+        "Manual Waiting": {
+          "main": [
+            [
+              {
+                "node": "Build Reminder",
+                "type": "main",
+                "index": 0
+              }
+            ],
+            [
+              {
+                "node": "Nothing Waiting",
+                "type": "main",
+                "index": 0
+              }
+            ]
+          ]
+        },
+        "Build Reminder": {
+          "main": [
+            [
+              {
+                "node": "Send Reminder",
+                "type": "main",
+                "index": 0
+              }
+            ]
+          ]
+        },
+        "Send Reminder": {
+          "main": [
+            [
+              {
+                "node": "Audit Reminder",
+                "type": "main",
+                "index": 0
+              }
+            ]
+          ]
+        }
+      },
+      "settings": {
+        "executionOrder": "v1"
+      },
+      "active": false,
+      "pinData": {}
+    }

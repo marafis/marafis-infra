@@ -1,0 +1,35 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: marafis-social
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "10"
+    description: "Marafis social automation - n8n, PostgreSQL, SVG renderer"
+spec:
+  project: default
+
+  source:
+    repoURL: https://github.com/marafis/marafis-infra.git
+    targetRevision: main
+    path: infra/social
+
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: social
+
+  syncPolicy:
+    automated:
+      # prune stays FALSE on purpose: with prune=true, deleting a PVC manifest
+      # from git deletes the database volume.
+      prune: false
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true
+    retry:
+      limit: 5
+      backoff:
+        duration: 5s
+        factor: 2
+        maxDuration: 3m

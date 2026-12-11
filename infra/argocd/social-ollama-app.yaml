@@ -1,0 +1,35 @@
+# Separate Application so the LLM can be deployed, paused or removed independently
+# of the publishing platform. Nothing in infra/social depends on it.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: marafis-social-ollama
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "12"
+    description: "Optional local Ollama for marafis-social drafting"
+spec:
+  project: default
+
+  source:
+    repoURL: https://github.com/marafis/marafis-infra.git
+    targetRevision: main
+    path: infra/social-ollama
+
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: social
+
+  syncPolicy:
+    automated:
+      prune: false
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true
+    retry:
+      limit: 5
+      backoff:
+        duration: 5s
+        factor: 2
+        maxDuration: 3m

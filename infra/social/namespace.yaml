@@ -1,0 +1,16 @@
+# marafis-social namespace.
+# Pod Security Admission is set to `restricted` from day one: every workload in
+# this namespace must declare runAsNonRoot, seccompProfile and drop ALL caps.
+# (The retired NII namespace also used `restricted`, but shipped an init Job that
+# could not satisfy it - that class of failure is designed out here.)
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: social
+  annotations:
+    argocd.argoproj.io/sync-wave: "-5"
+  labels:
+    app.kubernetes.io/part-of: marafis-social
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/audit: restricted
+    pod-security.kubernetes.io/warn: restricted

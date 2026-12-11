@@ -1,0 +1,126 @@
+# OPTIONAL local LLM for drafting assistance.
+#
+# This is a NEW deployment, not a repair of the retired NII Ollama. It differs
+# deliberately on every point that made the previous one fail:
+#   * OLLAMA_HOST is set to 0.0.0.0  (without it Ollama binds 127.0.0.1 and every
+#     kubelet probe fails, so the pod never becomes Ready)
+#   * OLLAMA_MODELS points at the mounted volume (the previous mount path was wrong,
+#     so models were written to the ephemeral container layer)
+#   * HOME is a writable emptyDir, because the image defaults to /root and the pod
+#     runs as a non-root uid
+#   * real requests (not 0Mi) and a limit that fits one 4 GB node
+#   * no model is pulled at startup or during readiness - pull explicitly, once
+#   * persistent model storage instead of emptyDir
+#
+# The platform works with this Deployment absent: set OLLAMA_ENABLED=false on n8n.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: social-ollama
+  namespace: social
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+  labels:
+    app.kubernetes.io/name: marafis-social
+    app.kubernetes.io/component: llm
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: marafis-social
+      app.kubernetes.io/component: llm
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: marafis-social
+        app.kubernetes.io/component: llm
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      # Pin to a worker node with room for a ~2.5 GiB model, for example:
+      # nodeSelector:
+      #   kubernetes.io/hostname: <worker-2>
+      containers:
+        - name: ollama
+          image: ollama/ollama:0.5.4
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: api
+              containerPort: 11434
+          env:
+            - name: OLLAMA_HOST
+              value: 0.0.0.0:11434
+            - name: OLLAMA_MODELS
+              value: /models
+            - name: HOME
+              value: /home/ollama
+            - name: OLLAMA_KEEP_ALIVE
+              value: 30m
+            - name: OLLAMA_NUM_PARALLEL
+              value: "1"
+            - name: OLLAMA_MAX_LOADED_MODELS
+              value: "1"
+            - name: OLLAMA_NUM_THREAD
+              value: "2"
+            - name: OLLAMA_DEBUG
+              value: "0"
+          resources:
+            requests:
+              cpu: 300m
+              memory: 512Mi
+            limits:
+              cpu: 1500m
+              memory: 2560Mi
+          startupProbe:
+            httpGet:
+              path: /api/tags
+              port: api
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 60
+          readinessProbe:
+            httpGet:
+              path: /api/tags
+              port: api
+            periodSeconds: 15
+            timeoutSeconds: 5
+            failureThreshold: 3
+          livenessProbe:
+            httpGet:
+              path: /api/tags
+              port: api
+            initialDelaySeconds: 60
+            periodSeconds: 30
+            timeoutSeconds: 10
+            failureThreshold: 4
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: false
+            capabilities:
+              drop:
+                - ALL
+            seccompProfile:
+              type: RuntimeDefault
+          volumeMounts:
+            - name: models
+              mountPath: /models
+            - name: home
+              mountPath: /home/ollama
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: models
+          persistentVolumeClaim:
+            claimName: social-ollama-models
+        - name: home
+          emptyDir:
+            sizeLimit: 64Mi
+        - name: tmp
+          emptyDir:
+            sizeLimit: 128Mi

@@ -1,0 +1,20 @@
+# n8n home: holds the instance id, binary data and the local sqlite fallback.
+# Credentials are NOT stored here - they are encrypted in PostgreSQL with
+# N8N_ENCRYPTION_KEY, which comes from the social-secrets Secret.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: social-n8n-data
+  namespace: social
+  annotations:
+    argocd.argoproj.io/sync-wave: "-3"
+  labels:
+    app.kubernetes.io/name: marafis-social
+    app.kubernetes.io/component: n8n
+spec:
+  accessModes: ["ReadWriteOnce"]
+  storageClassName: local-path
+  resources:
+    requests:
+      # 2Gi: n8n 2.x stores execution binary data on this volume (filesystem mode).
+      storage: 2Gi
