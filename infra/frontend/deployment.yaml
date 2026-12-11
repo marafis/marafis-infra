@@ -15,7 +15,7 @@ spec:
     spec:
       containers:
         - name: frontend
-          image: ghcr.io/marafis/frontend:cbba4fe
+          image: ghcr.io/marafis/frontend:448aa00
           ports:
             - containerPort: 80
           resources:
