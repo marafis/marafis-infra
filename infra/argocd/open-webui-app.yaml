@@ -1,0 +1,34 @@
+
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: marafis-open-webui
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "15"
+    description: "Marafis AI learning environment - Open WebUI"
+spec:
+  project: default
+
+  source:
+    repoURL: https://github.com/marafis/marafis-infra.git
+    targetRevision: main
+    path: infra/open-webui
+
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: ai
+
+  syncPolicy:
+    automated:
+      prune: false
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true
+    retry:
+      limit: 5
+      backoff:
+        duration: 5s
+        factor: 2
+        maxDuration: 3m
