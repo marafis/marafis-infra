@@ -76,7 +76,7 @@ spec:
             - name: OLLAMA_BASE_URL
               value: http://social-ollama.social.svc.cluster.local:11434
             - name: WEBUI_SECRET_KEY_FILE
-              value: /run/secrets/webui_secret_key
+              value: /etc/open-webui/secrets/webui_secret_key
             - name: WEBUI_AUTH
               value: "true"
             - name: ENABLE_SIGNUP
@@ -105,7 +105,7 @@ spec:
               mountPath: /tmp
 
             - name: webui-secret
-              mountPath: /run/secrets
+              mountPath: /etc/open-webui/secrets
               readOnly: true
 
       volumes:
