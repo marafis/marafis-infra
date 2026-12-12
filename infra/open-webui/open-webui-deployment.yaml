@@ -34,7 +34,7 @@ spec:
 
       containers:
         - name: open-webui
-          image: ghcr.io/marafis/marafis-open-webui@sha256:a24aed59195ac5cf6ce0072fe75da8f678e278b87a7e1d0f867301a45cb4087e
+          image: ghcr.io/marafis/marafis-open-webui:sha-cbe19d8635d5067b7844c6d9386898dafade9500
           imagePullPolicy: IfNotPresent
 
           ports:
