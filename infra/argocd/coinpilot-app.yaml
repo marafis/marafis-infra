@@ -1,0 +1,39 @@
+# CoinPilot: monitor, dashboard, trader + isolated PostgreSQL.
+# Manifests: infra/coinpilot/. Secrets created out of band, never in git.
+# Trader live gate stays OFF in configmap until cutover approval.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: coinpilot
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "14"
+    description: "CoinPilot monitor/dashboard/trader + isolated PostgreSQL"
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/marafis/marafis-infra.git
+    targetRevision: main
+    path: infra/coinpilot
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: coinpilot
+  ignoreDifferences:
+    - group: apps
+      kind: StatefulSet
+      name: coinpilot-postgres
+      namespace: coinpilot
+      jsonPointers:
+        - /spec/volumeClaimTemplates/0/apiVersion
+        - /spec/volumeClaimTemplates/0/kind
+  syncPolicy:
+    automated:
+      # prune FALSE: stateful PVCs/database must never be deleted by git removal.
+      prune: false
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true
+    retry:
+      limit: 5
+      backoff: {duration: 5s, factor: 2, maxDuration: 3m}

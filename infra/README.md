@@ -64,6 +64,7 @@ rules:
 | `marafis-monitoring` | **6** | `infra/monitoring` | **monitoring** | **false** | Prometheus + Grafana (replaces the NII-hosted stack) |
 | `marafis-social` | **10** | `infra/social` | **social** | **false** | n8n, PostgreSQL, SVG renderer |
 | `marafis-social-ollama` | **12** | `infra/social-ollama` | social | **false** | optional local LLM |
+| `coinpilot` | **14** | `infra/coinpilot` | **coinpilot** | **false** | monitor/dashboard/trader + isolated PostgreSQL; no public ingress; trader gate off until cutover |
 | `nii-bootstrap` | 100 | NII repo | argocd | false | **being retired** - see `infra/nii-retirement/` |
 
 ## Conventions for new applications

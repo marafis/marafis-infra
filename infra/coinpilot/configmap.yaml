@@ -1,0 +1,38 @@
+# Non-secret config only. Replace REPLACE_* before first sync; never put secrets here.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: coinpilot-config
+  namespace: coinpilot
+  labels:
+    app.kubernetes.io/name: coinpilot
+    app.kubernetes.io/part-of: coinpilot
+data:
+  COINPILOT_DATA_DIR: /data
+  COINPILOT_DB_HOST: coinpilot-postgres
+  COINPILOT_DB_PORT: "5432"
+  COINPILOT_DB_NAME: coinpilot
+  COINPILOT_DB_USER: coinpilot
+  COINPILOT_DB_PASSWORD_FILE: /run/secrets/db_password
+  COINPILOT_CDP_SECRET_FILE: /run/secrets/coinbase_cdp_key
+  COINPILOT_CDP_KEY_NAME: "REPLACE_CDP_KEY_NAME"
+  COINPILOT_TRADE_SECRET_FILE: /run/secrets/coinbase_trade_key
+  COINPILOT_TRADE_KEY_NAME: "REPLACE_TRADE_KEY_NAME"
+  COINPILOT_AUDIT_ENABLED: "1"
+  COINPILOT_AUDIT_HMAC_KEY_FILE: /run/secrets/audit_hmac_key
+  COINPILOT_PAPER_ENABLED: "1"
+  COINPILOT_SPREAD_ENABLED: "1"
+  COINPILOT_TRADER_DRYRUN_ENABLED: "1"
+  COINPILOT_BACKUP_ENABLED: "1"
+  # Trader stays gated OFF until cutover runbook step; flip via git commit only.
+  COINPILOT_TRADER_LIVE_ENABLED: "0"
+  COINPILOT_AVG_ENTRY_XRP: "1.70685155"
+  COINPILOT_AVG_ENTRY_ADA: "0.33454386"
+  COINPILOT_AVG_ENTRY_ADA_UNVERIFIED: "0"
+  COINPILOT_AVG_ENTRY_DOT: "1.97401551"
+  COINPILOT_AVG_ENTRY_DOGE: "0.12527339"
+  COINPILOT_INITIAL_DEPOSIT_EUR: "31850"
+  COINPILOT_FREEZE_PCT_XRP: "90"
+  COINPILOT_FREEZE_PCT_ADA: "50"
+  COINPILOT_FREEZE_PCT_DOT: "50"
+  COINPILOT_FREEZE_PCT_DOGE: "50"
