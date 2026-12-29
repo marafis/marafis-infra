@@ -1,0 +1,32 @@
+# Cluster-internal only. NO public ingress for dashboard (contains financial data).
+apiVersion: v1
+kind: Service
+metadata:
+  name: coinpilot-dashboard
+  namespace: coinpilot
+  labels:
+    app.kubernetes.io/name: coinpilot
+    app.kubernetes.io/component: dashboard
+    app.kubernetes.io/part-of: coinpilot
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: coinpilot
+    app.kubernetes.io/component: dashboard
+  ports:
+    - name: http
+      port: 8501
+      targetPort: http
+# Optional future auth ingress (commented, do NOT enable without basic-auth secret + owner approval):
+# apiVersion: networking.k8s.io/v1
+# kind: Ingress
+# metadata: {name: coinpilot-dashboard, namespace: coinpilot}
+# spec:
+#   ingressClassName: nginx
+#   rules:
+#     - host: coinpilot.marafis.com
+#       http:
+#         paths:
+#           - path: /
+#             pathType: Prefix
+#             backend: {service: {name: coinpilot-dashboard, port: {name: http}}}

@@ -1,0 +1,98 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: coinpilot-trader
+  namespace: coinpilot
+  labels:
+    app.kubernetes.io/name: coinpilot
+    app.kubernetes.io/component: trader
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: coinpilot
+      app.kubernetes.io/component: trader
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: coinpilot
+        app.kubernetes.io/component: trader
+    spec:
+      terminationGracePeriodSeconds: 30
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: trader
+          # REPLACE_DIGEST with immutable GHCR digest before sync; no mutable tags.
+          image: ghcr.io/marafis/coinpilot@sha256:REPLACE_DIGEST
+          imagePullPolicy: IfNotPresent
+          args: ["--trader-live-loop", "--confirm-live"]
+          envFrom:
+            - configMapRef:
+                name: coinpilot-config
+          resources:
+            requests: {cpu: 50m, memory: 128Mi}
+            limits: {cpu: 500m, memory: 512Mi}
+          livenessProbe:
+            exec:
+              command: ["python", "-c", "import os,time,sys; p='/data/trader-heartbeat.json'; sys.exit(0 if os.path.exists(p) and time.time()-os.path.getmtime(p)<180 else 1)"]
+            initialDelaySeconds: 60
+            periodSeconds: 60
+            failureThreshold: 3
+          readinessProbe:
+            exec:
+              command: ["python", "-c", "import os,time,sys; p='/data/trader-heartbeat.json'; sys.exit(0 if os.path.exists(p) and time.time()-os.path.getmtime(p)<180 else 1)"]
+            initialDelaySeconds: 30
+            periodSeconds: 30
+            failureThreshold: 3
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+            seccompProfile:
+              type: RuntimeDefault
+          volumeMounts:
+            - name: data
+              mountPath: /data
+            - name: tmp
+              mountPath: /tmp
+            - name: db-password
+              mountPath: /run/secrets/db_password
+              subPath: password
+              readOnly: true
+            - name: audit-key
+              mountPath: /run/secrets/audit_hmac_key
+              subPath: key
+              readOnly: true
+            - name: trade-key
+              mountPath: /run/secrets/coinbase_trade_key
+              subPath: secret
+              readOnly: true
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: coinpilot-data
+        - name: tmp
+          emptyDir:
+            sizeLimit: 16Mi
+        - name: db-password
+          secret:
+            secretName: coinpilot-db
+            defaultMode: 0o400
+        - name: audit-key
+          secret:
+            secretName: coinpilot-audit
+            defaultMode: 0o400
+        - name: trade-key
+          secret:
+            secretName: coinpilot-trade
+            defaultMode: 0o400

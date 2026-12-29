@@ -1,0 +1,17 @@
+# Stateful: ArgoCD Application prune=false protects these. Never delete without owner approval.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: coinpilot-data
+  namespace: coinpilot
+  annotations:
+    argocd.argoproj.io/sync-wave: "-4"
+  labels:
+    app.kubernetes.io/name: coinpilot
+    app.kubernetes.io/part-of: coinpilot
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: local-path
+  resources:
+    requests:
+      storage: 5Gi
